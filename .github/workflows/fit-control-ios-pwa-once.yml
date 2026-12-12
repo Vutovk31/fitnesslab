@@ -1,0 +1,123 @@
+name: FIT CONTROL C080 C081 synthetic first win
+on:
+  push:
+    branches: [engineering/fit-control-mvp]
+    paths: [.github/workflows/fit-control-ios-pwa-once.yml]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.repository == 'Vutovk31/fitnesslab' && github.ref == 'refs/heads/engineering/fit-control-mvp' && github.event.repository.private == false && github.event.before == 'a042d6871e2adc5cb82091c7ffac4692e6ab4663'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: pwa
+          - os: macos-26
+            target: ios
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      FIT_CONTROL_SYNTHETIC_BUILD: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: a042d6871e2adc5cb82091c7ffac4692e6ab4663
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.16.0'
+          package-manager-cache: false
+      - name: Verify exact baseline and isolate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'a042d6871e2adc5cb82091c7ffac4692e6ab4663'
+          test "$(git hash-object docs/fit-control/handoff/source-manifest.tsv)" = 669f7f4b4fe1ccd822d6b8f33e0f213a447e1e71
+          count=0
+          while IFS=$'\t' read -r sha path; do
+            test "$(git hash-object "fit-control/$path")" = "$sha"
+            count=$((count+1))
+          done < docs/fit-control/handoff/source-manifest.tsv
+          test "$count" = 99
+          test "$(git hash-object fit-control/preview/build-pwa.mjs)" = f2bc15d9752a22a9b78071b173b3685d521b59c2
+          tmp="$(mktemp -d "$RUNNER_TEMP/fit-control-build.XXXXXX")"
+          cp -R fit-control "$tmp/fit-control"
+          echo "FC_ROOT=$tmp/fit-control" >> "$GITHUB_ENV"
+          python3 - "$tmp" <<'PY'
+          import pathlib, sys, json, hashlib
+          root=pathlib.Path(sys.argv[1]).resolve()
+          for parent in [root,*root.parents]:
+              for name in ['package.json','tsconfig.json']:
+                  p=parent/name
+                  if p.exists(): json.loads(p.read_text())
+          p=root/'fit-control/mobile/package-lock.json'
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='7f2abd99210915f487ee70f6b646fae4899cb8843caffea1d99cd3e0d88adfc5'
+          print('SOURCE_99_AND_LOCK_PASS')
+          PY
+          cd "$tmp/fit-control/mobile"
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --strict-ssl=true
+      - name: PWA package and static verification
+        if: matrix.target == 'pwa'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$FC_ROOT"
+          mobile/node_modules/.bin/tsc -p tsconfig.json
+          python3 preview/build.py "$RUNNER_TEMP/standalone.html"
+          node preview/build-pwa.mjs "$RUNNER_TEMP/standalone.html" "$RUNNER_TEMP/pwa"
+          node --check "$RUNNER_TEMP/pwa/sw.js"
+          node --check "$RUNNER_TEMP/pwa/register.js"
+          python3 - "$RUNNER_TEMP/pwa" <<'PY'
+          import pathlib, sys, json, struct, hashlib
+          p=pathlib.Path(sys.argv[1])
+          assert {x.name for x in p.iterdir()}=={'index.html','manifest.webmanifest','icon-192.png','icon-512.png','register.js','sw.js'}
+          m=json.loads((p/'manifest.webmanifest').read_text())
+          assert m['display']=='standalone' and m['start_url']=='./index.html'
+          h=(p/'index.html').read_text()
+          assert 'только память страницы' in h and 'id="voice-start" disabled' in h and 'mountVoice();' not in h
+          for n in (192,512):
+              b=(p/f'icon-{n}.png').read_bytes()
+              assert b[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',b[16:24])==(n,n)
+          for f in sorted(p.iterdir()): print(f.name, hashlib.sha256(f.read_bytes()).hexdigest(),f.stat().st_size)
+          print('PWA_PACKAGE_PASS')
+          PY
+      - name: Browser synthetic preview smoke
+        if: matrix.target == 'pwa'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/pwa" > "$RUNNER_TEMP/http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 20); do if curl -fsS http://127.0.0.1:8765/index.html >/dev/null; then break; fi; sleep 1; done
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --user-data-dir="$RUNNER_TEMP/fc-chrome" --dump-dom --virtual-time-budget=5000 http://127.0.0.1:8765/index.html > "$RUNNER_TEMP/dom.html"
+          python3 - "$RUNNER_TEMP/dom.html" <<'PY'
+          import pathlib, sys, re
+          h=pathlib.Path(sys.argv[1]).read_text()
+          assert re.search(r'id="counts"[^>]*>Съедено: 2 · план: 1 · черновики: 0<',h), 'Canonical preview did not render seeded diary'
+          print('PWA_CHROME_DIARY_SMOKE_PASS; OFFLINE_AND_SAFARI_NOT_RUN')
+          PY
+      - name: iOS native generation and unsigned simulator build
+        if: matrix.target == 'ios'
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -showsdks
+          cd "$FC_ROOT/mobile"
+          npm run build:web
+          test ! -e ios
+          node_modules/.bin/cap add ios --packagemanager SPM
+          node_modules/.bin/cap sync ios
+          cd ios/App
+          xcodebuild -list -project App.xcodeproj
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/fc-derived" CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/fc-derived/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = com.vutovka.fitcontrol
+          cmp "$app/public/index.html" "$FC_ROOT/mobile/www/index.html"
+          cmp "$app/public/app.js" "$FC_ROOT/mobile/www/app.js"
+          echo 'IOS_SIMULATOR_BUILD_PAYLOAD_PASS; DEVICE_SIGNING_NOT_RUN; NO_UPLOAD'
