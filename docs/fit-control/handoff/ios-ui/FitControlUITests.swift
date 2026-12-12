@@ -20,6 +20,7 @@ final class FitControlUITests: XCTestCase {
         XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Только тестовые данные")).firstMatch.exists || alert.label.contains("Только тестовые данные"), "Unexpected consent dialog")
         confirmVerifiedAlert(alert)
         XCTAssertTrue(app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Подключено хранилище")).firstMatch.waitForExistence(timeout: 45))
+        print("FC085_CONSENT_STORAGE_UI_PASS")
     }
     func reveal(_ element: XCUIElement) {
         XCTAssertTrue(element.exists, "Missing element: \(element)")
@@ -48,8 +49,12 @@ final class FitControlUITests: XCTestCase {
         XCTAssertTrue(element.isHittable,"Element remains inaccessible: "+element.label)
     }
     func field(_ label: String, _ value: String, replace: Bool = false) {
-        let f = app.webViews.textFields.matching(NSPredicate(format: "label == %@", label)).firstMatch
-        XCTAssertTrue(f.waitForExistence(timeout: 20), "Missing field "+label)
+        let query = app.webViews.textFields.matching(NSPredicate(format: "label == %@ AND enabled == YES", label))
+        XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 20), "Missing enabled field "+label)
+        XCTAssertEqual(query.count,1,"Ambiguous enabled field: "+label)
+        let f = query.firstMatch
+        XCTAssertTrue(f.isEnabled)
+        print("FC085_ENABLED_FIELD_UNIQUE "+label)
         reveal(f); f.tap()
         if replace {
             let old = f.value as? String ?? ""
