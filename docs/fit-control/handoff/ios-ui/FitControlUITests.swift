@@ -23,12 +23,29 @@ final class FitControlUITests: XCTestCase {
     }
     func reveal(_ element: XCUIElement) {
         XCTAssertTrue(element.exists, "Missing element: \(element)")
-        for _ in 0..<20 {
+        let web = app.webViews.firstMatch
+        XCTAssertTrue(web.exists)
+        for attempt in 0..<12 {
             if element.isHittable { return }
-            let center = element.frame.midY
-            if center < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+            let frame = web.frame.intersection(app.frame)
+            let keyboard = app.keyboards.firstMatch
+            let bottom = keyboard.exists ? min(frame.maxY, keyboard.frame.minY) : frame.maxY
+            let height = bottom-frame.minY
+            print("FC085_REVEAL attempt=\(attempt) label=\(element.label) element=\(element.frame) web=\(frame) visibleBottom=\(bottom) keyboard=\(keyboard.exists)")
+            XCTAssertGreaterThan(height,120,"No usable WebView scroll area")
+            let x = frame.midX
+            let y1 = frame.minY+height*0.30
+            let y2 = frame.minY+height*0.75
+            let origin = app.coordinate(withNormalizedOffset:CGVector(dx:0,dy:0))
+            func point(_ y: CGFloat) -> XCUICoordinate {
+                origin.withOffset(CGVector(dx:x-app.frame.minX,dy:y-app.frame.minY))
+            }
+            let down = element.frame.midY < frame.minY+height*0.35
+            if down { point(y1).press(forDuration:0.05,thenDragTo:point(y2)) }
+            else { point(y2).press(forDuration:0.05,thenDragTo:point(y1)) }
         }
-        XCTAssertTrue(element.isHittable)
+        print("FC085_REVEAL_FAILED "+element.debugDescription)
+        XCTAssertTrue(element.isHittable,"Element remains inaccessible: "+element.label)
     }
     func field(_ label: String, _ value: String, replace: Bool = false) {
         let f = app.webViews.textFields.matching(NSPredicate(format: "label == %@", label)).firstMatch
@@ -39,6 +56,8 @@ final class FitControlUITests: XCTestCase {
             f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
         }
         f.typeText(value)
+        XCTAssertEqual(f.value as? String,value,"Field value mismatch: "+label)
+        print("FC085_FIELD_PASS "+label)
     }
     func text(_ value: String) -> XCUIElement {
         app.webViews.staticTexts.matching(NSPredicate(format:"label == %@",value)).firstMatch
