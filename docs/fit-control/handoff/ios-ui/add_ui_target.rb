@@ -8,6 +8,7 @@ f=g.new_file('FitControlUITests.swift')
 t.add_file_references([f])
 t.add_dependency(app)
 t.build_configurations.each do |c|
+ c.build_settings['PRODUCT_NAME']='FitControlUITests'
  c.build_settings['PRODUCT_BUNDLE_IDENTIFIER']='com.vutovka.fitcontrol.uitests'
  c.build_settings['GENERATE_INFOPLIST_FILE']='YES'
  c.build_settings['SWIFT_VERSION']='5.0'
