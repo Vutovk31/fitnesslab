@@ -1,14 +1,24 @@
 import XCTest
+import Foundation
 
 final class FitControlUITests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.vutovka.fitcontrol")
+    // Only called after the expected synthetic consent/delete message is verified.
+    func confirmVerifiedAlert(_ alert: XCUIElement) {
+        let buttons = alert.buttons.allElementsBoundByIndex
+        print("FC085_ALERT_BUTTONS="+buttons.map { $0.label }.joined(separator:" | "))
+        let positives = Set(["ok","ок","да","yes","confirm","подтвердить","продолжить","continue","allow","разрешить"])
+        let matches = buttons.filter { positives.contains($0.label.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()) }
+        XCTAssertEqual(matches.count,1,"Unrecognized or ambiguous confirmation; no button tapped")
+        guard matches.count == 1 else { return }
+        XCTAssertTrue(matches[0].isEnabled)
+        matches[0].tap()
+    }
     func consent() {
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 45), "Synthetic consent dialog absent")
         XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Только тестовые данные")).firstMatch.exists || alert.label.contains("Только тестовые данные"), "Unexpected consent dialog")
-        let ok = alert.buttons.matching(NSPredicate(format: "label IN %@", ["OK", "ОК", "Да"])).firstMatch
-        XCTAssertTrue(ok.exists)
-        ok.tap()
+        confirmVerifiedAlert(alert)
         XCTAssertTrue(app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Подключено хранилище")).firstMatch.waitForExistence(timeout: 45))
     }
     func reveal(_ element: XCUIElement) {
@@ -68,8 +78,7 @@ final class FitControlUITests: XCTestCase {
         let alert=app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout:15))
         XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format:"label CONTAINS %@","Удалить запись")).firstMatch.exists)
-        let ok=alert.buttons.matching(NSPredicate(format:"label IN %@",["OK","ОК","Да"])).firstMatch
-        XCTAssertTrue(ok.exists);ok.tap()
+        confirmVerifiedAlert(alert)
         XCTAssertTrue(text("0").waitForExistence(timeout:30))
         XCTAssertFalse(app.webViews.staticTexts.containing(NSPredicate(format:"label CONTAINS %@","FC085TEST")).firstMatch.exists)
         app.terminate();app.launch();consent()
