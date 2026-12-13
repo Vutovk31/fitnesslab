@@ -19,7 +19,13 @@ final class FitControlUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 45), "Synthetic consent dialog absent")
         XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Только тестовые данные")).firstMatch.exists || alert.label.contains("Только тестовые данные"), "Unexpected consent dialog")
         confirmVerifiedAlert(alert)
-        XCTAssertTrue(app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Подключено хранилище")).firstMatch.waitForExistence(timeout: 45))
+        let ready = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Подключено хранилище")).firstMatch
+        let connected = ready.waitForExistence(timeout: 45)
+        if !connected {
+            print("FC085_POSTCONSENT_APP_STATE=\(app.state.rawValue)")
+            print("FC085_POSTCONSENT_AX="+app.debugDescription)
+        }
+        XCTAssertTrue(connected,"Post-consent storage UI unavailable; inspect native logs")
         print("FC085_CONSENT_STORAGE_UI_PASS")
     }
     func reveal(_ element: XCUIElement) {
