@@ -1,0 +1,2 @@
+# C085-R12
+Run 49018862587 job 150775400691 failed. Actual receipts FC085_UI_PRODUCT_SETTINGS_PASS, FC085_ALERT_BUTTONS=Cancel | Ok. Swift line 22 post-consent storage UI assertion failed with repeated remote hierarchy kAXErrorServerNotFound. Unique enabled selector not exercised. CRUD, persistence, macros, integrity NOT_RUN. Cause of accessibility server loss unresolved. Diagnostic-only recovery adds app state, AX hierarchy, native log collection and read-only synthetic DB inventory on failure. No product or privacy changes.
